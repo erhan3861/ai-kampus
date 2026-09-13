@@ -329,6 +329,58 @@ class SoundEngine {
     osc.start(startTime);
     osc.stop(startTime + 0.17);
   }
+
+  /**
+   * Çembere Çarpma (metalik tınlama)
+   */
+  playRim() {
+    if (this.isMuted || !this.ctx) return;
+    this.resume();
+    const startTime = this.ctx.currentTime;
+    [880, 1320, 2150].forEach((freq, idx) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq, startTime);
+      gain.gain.setValueAtTime(0.12 / (idx + 1), startTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.35);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(startTime);
+      osc.stop(startTime + 0.4);
+    });
+  }
+
+  /**
+   * Fileden Geçiş (filtrelenmiş hışırtı)
+   */
+  playSwish() {
+    if (this.isMuted || !this.ctx) return;
+    this.resume();
+    const startTime = this.ctx.currentTime;
+    const duration = 0.32;
+    const buffer = this.ctx.createBuffer(1, Math.floor(this.ctx.sampleRate * duration), this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2600, startTime);
+    filter.frequency.exponentialRampToValueAtTime(900, startTime + duration);
+    filter.Q.value = 0.8;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.35, startTime + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.ctx.destination);
+    noise.start(startTime);
+    noise.stop(startTime + duration);
+  }
 }
 
 export const soundEngine = new SoundEngine();

@@ -5,9 +5,14 @@
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>3D Okul Simülasyonu - Atatürk Anadolu Lisesi</title>
+  <title>AI-LA Kampüs</title>
   <meta name="description"
-    content="Three.js ile geliştirilmiş detaylı 3D okul ve ders simülasyonu. 3. şahıs karakter kontrolü, dersler, sınavlar, karne sistemi ve mobil dokunmatik kontroller.">
+    content="AI-LA Kampüs: öğretmen onaylı soruların sınıf tahtalarına düştüğü, haftalık görevlerin koridor panosunda durduğu Three.js 3D okul simülasyonu.">
+  <link rel="icon" href="./assets/aila/aila_mark.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
   <link rel="stylesheet" href="./css/style.css">
 
   <!-- Three.js ES Module Import Map -->
@@ -33,9 +38,9 @@
     <header class="top-bar">
       <!-- Okul Künyesi -->
       <div class="school-info-card">
-        <div class="school-badge">🏫</div>
+        <div class="school-badge"><img id="school-logo" alt="" src="./assets/aila/aila_mark.png"></div>
         <div class="school-title">
-          <span class="school-name">Cumhuriyet Anadolu Lisesi</span>
+          <span class="school-name" id="school-name">AI-LA Kampüs</span>
           <span class="school-period" id="school-period">09:00 - 1. Ders: Matematik</span>
         </div>
       </div>
@@ -53,7 +58,7 @@
       <div class="stats-card">
         <div class="stat-item">
           <span class="stat-label">Ortalama</span>
-          <span class="stat-val" id="stat-grade">100</span>
+          <span class="stat-val" id="stat-grade">—</span>
         </div>
         <div class="stat-item">
           <span class="stat-label">Enerji</span>
@@ -67,6 +72,9 @@
       <div class="top-right-group">
         <button class="hud-btn" id="btn-report" title="Öğrenci Karnesi">
           <span>🎒</span> Karne
+        </button>
+        <button class="hud-btn" id="btn-tasks" title="Haftalık Görevler">
+          <span>📋</span> Görevler
         </button>
         <button class="hud-btn" id="btn-bell" title="Zil Çal">
           <span>🔔</span> Zil Çal
@@ -96,6 +104,36 @@
       <div><span class="key-hint">C</span> Otur / Kalk</div>
       <div><span class="key-hint">Fare</span> Kamera</div>
     </div>
+
+    <!-- Altyapı İmzası -->
+    <div class="aila-signature">
+      <img data-aila-mark alt="" src="./assets/aila/aila_mark.png">
+      <span data-aila-imza>AI-LA altyapısı ile geliştirilmiştir.</span>
+    </div>
+
+    <!-- Basketbol Atış Göstergesi -->
+    <div id="basket-hud" hidden>
+      <div class="basket-top">
+        <span class="basket-title">🏀 Basket Atışı</span>
+        <span class="basket-chip" id="basket-shot-type">2 sayı · 0.0 m</span>
+      </div>
+      <div class="basket-meter" aria-hidden="true">
+        <div class="basket-zone" id="basket-zone"></div>
+        <div class="basket-fill" id="basket-fill"></div>
+        <div class="basket-needle" id="basket-needle"></div>
+      </div>
+      <div class="basket-stats">
+        <span>Sayı <b id="basket-points">0</b></span>
+        <span>İsabet <b id="basket-made">0/0</b></span>
+        <span>Seri <b id="basket-streak">0</b></span>
+        <span>Rekor <b id="basket-best">0</b></span>
+      </div>
+      <div class="basket-footer">
+        <span class="basket-help" id="basket-help">[E] basılı tut, yeşil bölgede bırak</span>
+        <button class="btn-ghost basket-drop" id="basket-drop">Topu Bırak</button>
+      </div>
+    </div>
+    <div class="basket-callout" id="basket-callout" role="status" hidden></div>
 
     <!-- Etkileşim Bildirim Kutusu (Prompt) -->
     <div id="interaction-prompt">
@@ -146,8 +184,22 @@
   <div id="toast-container"></div>
 
   <!-- ========================================================
-       MODALLAR (DERS/QUIZ, KARNE, DOLAP, NPC)
+       MODALLAR (GİRİŞ, DERS/QUIZ, KARNE, GÖREVLER, REHBER, DOLAP, NPC)
   ======================================================== -->
+
+  <!-- 0. Giriş Ekranı -->
+  <div class="modal-overlay active splash-overlay" id="splash">
+    <div class="splash-card">
+      <img class="splash-logo" src="./assets/aila/aila_logo.png" alt="AI-LA">
+      <p class="splash-eyebrow">AI-LA Kampüs</p>
+      <h1 class="splash-school" id="splash-school">Kampüs hazırlanıyor</h1>
+      <p class="splash-student" id="splash-student">Kurum ve ders verileri yükleniyor…</p>
+      <button class="btn-primary splash-enter" id="btn-enter" disabled>Yükleniyor…</button>
+      <p class="splash-error" id="splash-error" role="alert" hidden></p>
+      <p class="demo-note">Faz 0 demo · sorular ve görevler örnek veridir</p>
+      <p class="splash-signature" data-aila-imza>AI-LA altyapısı ile geliştirilmiştir.</p>
+    </div>
+  </div>
 
   <!-- 1. Ders & Sınav Modalı -->
   <div class="modal-overlay" id="lesson-modal">
@@ -160,7 +212,7 @@
             <p class="modal-subtitle" id="lesson-modal-subtitle">Soru Çözümü & Mini Sınav</p>
           </div>
         </div>
-        <button class="modal-close-btn" title="Kapat">✕</button>
+        <button class="modal-close-btn" title="Kapat" aria-label="Kapat">✕</button>
       </div>
 
       <!-- Quiz İlerleme & Soru Alanı -->
@@ -172,23 +224,42 @@
         <div class="quiz-question-box">
           <div class="quiz-question-num" id="quiz-q-num">SORU 1 / 3</div>
           <div class="quiz-question-text" id="quiz-q-text">Soru metni yükleniyor...</div>
+          <div class="quiz-source" id="quiz-source"></div>
         </div>
 
         <div class="quiz-options-list" id="quiz-options-list">
           <!-- Seçenek butonları JavaScript ile dinamik eklenir -->
         </div>
+
+        <div class="quiz-hint" id="quiz-hint" role="status" hidden>
+          <img data-aila-mark alt="" src="./assets/aila/aila_mark.png">
+          <div>
+            <strong>AI-LA Rehber · İpucu</strong>
+            <p id="quiz-hint-text"></p>
+            <span class="quiz-hint-rule">Bir deneme hakkın daha var. Doğru bulursan yarım puan alırsın.</span>
+          </div>
+        </div>
+
+        <div class="quiz-feedback" id="quiz-feedback" role="status" hidden>
+          <strong id="quiz-feedback-title"></strong>
+          <p id="quiz-feedback-text"></p>
+        </div>
+
+        <div class="quiz-actions">
+          <button class="btn-primary" id="quiz-next" hidden>Sonraki Soru</button>
+        </div>
       </div>
 
       <!-- Sınav Tamamlandı Ekranı -->
       <div class="quiz-result-banner" id="quiz-result-banner">
-        <div style="font-size: 50px;">🎉</div>
+        <div class="quiz-result-emoji">🎉</div>
         <div class="quiz-score-badge" id="quiz-score-badge">100 PUAN (A+)</div>
-        <p style="color: #cbd5e1; font-size: 14px;" id="quiz-summary-text">Dersi başarıyla tamamladın!</p>
-        <button class="hud-btn modal-close-btn-action"
-          style="margin-top: 10px; padding: 12px 30px; background: #4f46e5;"
-          onclick="document.getElementById('lesson-modal').classList.remove('active')">
-          Karneme Dön
-        </button>
+        <p class="quiz-summary" id="quiz-summary-text">Dersi başarıyla tamamladın!</p>
+        <div class="quiz-result-actions">
+          <button class="btn-primary" id="quiz-open-report">Karneyi Aç</button>
+          <button class="btn-ghost modal-close-btn-action"
+            onclick="document.getElementById('lesson-modal').classList.remove('active')">Kampüse Dön</button>
+        </div>
       </div>
     </div>
   </div>
@@ -201,18 +272,18 @@
           <div class="modal-icon">📜</div>
           <div>
             <h3 class="modal-title">Öğrenci Not Çizelgesi (Karne)</h3>
-            <p class="modal-subtitle">2026-2027 Eğitim Öğretim Yılı</p>
+            <p class="modal-subtitle" id="report-year">2026-2027 Eğitim Öğretim Yılı</p>
           </div>
         </div>
-        <button class="modal-close-btn" title="Kapat">✕</button>
+        <button class="modal-close-btn" title="Kapat" aria-label="Kapat">✕</button>
       </div>
 
       <div class="report-card-container">
         <div class="student-info-row">
           <div class="student-avatar-box">🎓</div>
           <div class="student-meta">
-            <h4>Deniz Yılmaz</h4>
-            <p>Öğrenci No: 1042 • Sınıf: 11-A</p>
+            <h4 id="report-student-name">Öğrenci</h4>
+            <p id="report-student-meta">Öğrenci No: - • Sınıf: -</p>
           </div>
         </div>
 
@@ -222,6 +293,7 @@
               <th>Ders Adı</th>
               <th>Puan</th>
               <th>Harf Notu</th>
+              <th>İpucu</th>
             </tr>
           </thead>
           <tbody id="report-grades-body">
@@ -230,14 +302,66 @@
         </table>
 
         <div class="report-summary-box">
-          <span style="color: var(--text-muted); font-size: 13px;">Ağırlıklı Not Ortalaması:</span>
-          <span style="color: #10b981; font-size: 18px;" id="report-gpa-val">100 / 100</span>
+          <span class="report-summary-label">Ağırlıklı Not Ortalaması:</span>
+          <span class="report-summary-val" id="report-gpa-val">Not bekleniyor</span>
+        </div>
+      </div>
+
+      <div class="report-footer">
+        <span class="report-footer-note">Notlar bu cihazda saklanır. <span data-aila-imza>AI-LA altyapısı ile geliştirilmiştir.</span></span>
+        <button class="btn-ghost danger" id="btn-reset-progress">Karneyi Sıfırla</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Haftalık Görevler Modalı -->
+  <div class="modal-overlay" id="task-modal">
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="modal-icon">📋</div>
+          <div>
+            <h3 class="modal-title">Haftalık Görevler</h3>
+            <p class="modal-subtitle" id="task-modal-subtitle">TYMM ile ilişkili</p>
+          </div>
+        </div>
+        <button class="modal-close-btn" title="Kapat" aria-label="Kapat">✕</button>
+      </div>
+
+      <p class="task-flow">Görev düşer → YZ ile üretirsin → yapay zekâ kriterleri okur → öğretmen onaylar</p>
+      <div class="task-list" id="task-list"></div>
+      <p class="demo-note">Örnek veri. Faz 1'de görevler AI-LA hesabından gelecek ve buradan gönderilebilecek.</p>
+    </div>
+  </div>
+
+  <!-- 4. AI-LA Rehber Modalı -->
+  <div class="modal-overlay" id="guide-modal">
+    <div class="modal-card guide-card">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <div class="guide-mark"><img data-aila-mark alt="" src="./assets/aila/aila_mark.png"></div>
+          <div>
+            <h3 class="modal-title">AI-LA Rehber</h3>
+            <p class="modal-subtitle" id="guide-step">1 / 4</p>
+          </div>
+        </div>
+        <button class="modal-close-btn" title="Kapat" aria-label="Kapat">✕</button>
+      </div>
+
+      <h4 class="guide-title" id="guide-title"></h4>
+      <p class="guide-text" id="guide-text"></p>
+
+      <div class="guide-nav">
+        <div class="guide-dots" id="guide-dots"></div>
+        <div class="guide-buttons">
+          <button class="btn-ghost" id="guide-prev">Geri</button>
+          <button class="btn-primary" id="guide-next">İleri</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- 3. Kişisel Dolap (Locker) Modalı -->
+  <!-- 5. Kişisel Dolap (Locker) Modalı -->
   <div class="modal-overlay" id="locker-modal">
     <div class="modal-card">
       <div class="modal-header">
@@ -248,7 +372,7 @@
             <p class="modal-subtitle">Kıyafet & Ekipman Özelleştirme</p>
           </div>
         </div>
-        <button class="modal-close-btn" title="Kapat">✕</button>
+        <button class="modal-close-btn" title="Kapat" aria-label="Kapat">✕</button>
       </div>
 
       <div class="locker-customizer-grid">
@@ -265,9 +389,9 @@
     </div>
   </div>
 
-  <!-- 4. NPC Diyalog Modalı -->
+  <!-- 6. NPC Diyalog Modalı -->
   <div class="modal-overlay" id="npc-modal">
-    <div class="modal-card" style="max-width: 460px;">
+    <div class="modal-card modal-card-narrow">
       <div class="modal-header">
         <div class="modal-title-group">
           <div class="modal-icon">💬</div>
@@ -276,15 +400,13 @@
             <p class="modal-subtitle">Okul Rehberi</p>
           </div>
         </div>
-        <button class="modal-close-btn" title="Kapat">✕</button>
+        <button class="modal-close-btn" title="Kapat" aria-label="Kapat">✕</button>
       </div>
 
-      <p id="npc-modal-speech" style="font-size: 15px; line-height: 1.6; color: #e2e8f0; margin-bottom: 20px;">
-        Konuşma metni...
-      </p>
+      <p class="npc-speech" id="npc-modal-speech">Konuşma metni...</p>
 
-      <div style="display: flex; justify-content: flex-end;">
-        <button class="hud-btn" style="background: #4f46e5;"
+      <div class="modal-footer-actions">
+        <button class="btn-primary"
           onclick="document.getElementById('npc-modal').classList.remove('active')">
           Tamam, Teşekkürler
         </button>

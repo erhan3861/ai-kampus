@@ -15,6 +15,7 @@ export class ControlsManager {
     this.isSprinting = false;
     this.jumpRequested = false;
     this.interactRequested = false;
+    this.interactHeld = false; // basılı tutma (basket atışında güç doldurma)
     this.sitRequested = false;
 
     // Normalize edilmiş yön vektörü (-1 ile 1 arası x ve y)
@@ -104,6 +105,7 @@ export class ControlsManager {
           break;
         case 'KeyE':
           this.interactRequested = true;
+          this.interactHeld = true;
           break;
         case 'KeyC':
           this.sitRequested = true;
@@ -136,12 +138,18 @@ export class ControlsManager {
           break;
         case 'KeyE':
           this.interactRequested = false;
+          this.interactHeld = false;
           break;
         case 'KeyC':
           this.sitRequested = false;
           break;
       }
       this.updateInputVectorFromKeyboard();
+    });
+
+    // Pencere odağı kaybolursa keyup gelmez; basılı kalmış sayılmasın
+    window.addEventListener('blur', () => {
+      this.interactHeld = false;
     });
   }
 
@@ -333,6 +341,12 @@ export class ControlsManager {
       };
       btnInteract.addEventListener('click', triggerInteract);
       btnInteract.addEventListener('touchstart', (e) => { e.stopPropagation(); triggerInteract(); });
+
+      // Basılı tutma: basket atışında güç doldurmak için
+      btnInteract.addEventListener('pointerdown', () => { this.interactHeld = true; });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(type => {
+        btnInteract.addEventListener(type, () => { this.interactHeld = false; });
+      });
     }
   }
 }

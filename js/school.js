@@ -1,16 +1,24 @@
 import * as THREE from 'three';
+import { LessonBoard, TaskBoard, EntranceSign } from './boards.js';
 
 /**
  * 3D Okul Kampüsü ve Sınıf Ortamları
  * Matematik, Fen Labı, Bilişim Labı, Tarih Sınıfı, Koridor, Kantin ve Bahçe (Basketbol Sahası).
  */
 
+// AI-LA paleti (logo indigo, logo mavi, koyu lacivert)
+const AILA_INDIGO = 0x5f69b0;
+const AILA_BLUE = 0x4283c3;
+const AILA_NAVY = 0x16205a;
+
 export class SchoolCampus {
-  constructor(scene) {
+  constructor(scene, data) {
     this.scene = scene;
+    this.data = data;
     this.colliders = []; // Karakter çarpışma kutuları
     this.interactiveZones = []; // Etkileşim noktaları
     this.animatedObjects = []; // Güncellenecek animasyonlu objeler (ekranlar, alevler, bayrak)
+    this.lessonBoards = {}; // Ders anahtarı -> LessonBoard (tahtadaki içerik)
 
     this.initProceduralTextures();
     this.initCampus();
@@ -36,43 +44,7 @@ export class SchoolCampus {
     this.tileTexture.wrapS = THREE.RepeatWrapping;
     this.tileTexture.wrapT = THREE.RepeatWrapping;
 
-    // 2. Matematik Yazı Tahtası Dokusu
-    const boardCanvas = document.createElement('canvas');
-    boardCanvas.width = 1024;
-    boardCanvas.height = 512;
-    const bCtx = boardCanvas.getContext('2d');
-    bCtx.fillStyle = '#064e3b'; // Koyu yeşil klasik okul tahtası
-    bCtx.fillRect(0, 0, 1024, 512);
-    bCtx.strokeStyle = '#047857';
-    bCtx.lineWidth = 6;
-    bCtx.strokeRect(6, 6, 1012, 500);
-
-    bCtx.fillStyle = '#f0fdf4';
-    bCtx.font = 'bold 36px sans-serif';
-    bCtx.fillText('MATEMATİK VE GEOMETRİ', 60, 70);
-
-    bCtx.font = '28px monospace';
-    bCtx.fillStyle = '#e2e8f0';
-    bCtx.fillText('1) f(x) = ax² + bx + c  =>  Δ = b² - 4ac', 60, 140);
-    bCtx.fillText('2) Euler: e^(iπ) + 1 = 0', 60, 200);
-    bCtx.fillText('3) Trigonometri: sin²(θ) + cos²(θ) = 1', 60, 260);
-    bCtx.fillText('4) İntegral: ∫ 2x dx = x² + C', 60, 320);
-    bCtx.fillText('5) Hipotenüs: c = √(a² + b²)', 60, 380);
-
-    // Tahtaya üçgen çizimi
-    bCtx.strokeStyle = '#fef08a';
-    bCtx.lineWidth = 3;
-    bCtx.beginPath();
-    bCtx.moveTo(820, 340);
-    bCtx.lineTo(950, 340);
-    bCtx.lineTo(820, 200);
-    bCtx.closePath();
-    bCtx.stroke();
-    bCtx.fillStyle = '#fef08a';
-    bCtx.font = '20px sans-serif';
-    bCtx.fillText('90° Dik Üçgen', 810, 370);
-
-    this.boardTexture = new THREE.CanvasTexture(boardCanvas);
+    // 2. Matematik tahtası artık sabit bir doku değil: LessonBoard ile dersin içeriğini gösterir
 
     // 3. Bilgisayar Terminal Ekran Dokusu
     const codeCanvas = document.createElement('canvas');
@@ -153,7 +125,7 @@ export class SchoolCampus {
   initCampus() {
     this.materials = {
       wall: new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.8 }),
-      wallAccent: new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.6 }),
+      wallAccent: new THREE.MeshStandardMaterial({ color: AILA_BLUE, roughness: 0.6 }),
       classroomFloor: new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.7 }),
       wood: new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.5 }),
       metal: new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.3, metalness: 0.7 }),
@@ -161,8 +133,9 @@ export class SchoolCampus {
       grass: new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 }),
       concrete: new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.8 }),
       asphalt: new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 }),
-      locker: new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.4, metalness: 0.5 }),
-      redLocker: new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4, metalness: 0.5 }),
+      locker: new THREE.MeshStandardMaterial({ color: AILA_INDIGO, roughness: 0.4, metalness: 0.5 }),
+      // Oyuncunun dolabı kurum rengini taşır (whitelabel)
+      redLocker: new THREE.MeshStandardMaterial({ color: new THREE.Color(this.data.kurum.okul.kurumRengi), roughness: 0.4, metalness: 0.5 }),
       gold: new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.8, roughness: 0.2 }),
       tieMat: new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 }),
       pantsMat: new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 }),
@@ -215,10 +188,10 @@ export class SchoolCampus {
     // Zemin üzerine hafif parıldayan etkileşim halkası
     const ringGeo = new THREE.RingGeometry(radius * 0.4, radius * 0.5, 32);
     const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x06b6d4,
+      color: AILA_BLUE,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.45
+      opacity: 0.6
     });
     const ringMesh = new THREE.Mesh(ringGeo, ringMat);
     ringMesh.rotation.x = -Math.PI / 2;
@@ -253,9 +226,10 @@ export class SchoolCampus {
     this.scene.add(pathMesh);
 
     // Bahçe Ağaçları
+    // Sağdaki [22, 32] ağacı top ile pota arasında kalıyordu; sahanın dışına taşındı
     const treePositions = [
       [-16, 22], [-22, 32], [-28, 20],
-      [16, 22], [22, 32], [28, 20]
+      [16, 22], [33, 43], [28, 20]
     ];
     treePositions.forEach(([tx, tz]) => {
       this.createTree(tx, tz);
@@ -354,59 +328,161 @@ export class SchoolCampus {
   }
 
   createBasketballCourt(x, z) {
+    const courtW = 16; // X ekseni (pota +X ucunda)
+    const courtL = 12; // Z ekseni
+    const rimCenter = new THREE.Vector3(x + 7.0, 3.5, z);
+    const threePointRadius = 6.0;
+
+    // Saha zemini: çizgiler, boyalı alan ve üç sayı çizgisi canvas'a çizilir
+    const ppu = 64; // birim başına piksel
+    const courtCanvas = document.createElement('canvas');
+    courtCanvas.width = courtW * ppu;
+    courtCanvas.height = courtL * ppu;
+    const c = courtCanvas.getContext('2d');
+    // Plane -X/-Z köşesi canvas'ın sol üstüne düşer
+    const toCx = wx => (wx - (x - courtW / 2)) * ppu;
+    const toCy = wz => (wz - (z - courtL / 2)) * ppu;
+
+    c.fillStyle = '#2b3553';
+    c.fillRect(0, 0, courtCanvas.width, courtCanvas.height);
+
+    // Boyalı alan (AI-LA indigo)
+    const keyDepth = 4.6;
+    const keyHalf = 1.8;
+    const baseline = x + courtW / 2;
+    c.fillStyle = '#4a53a8';
+    c.fillRect(toCx(baseline - keyDepth), toCy(z - keyHalf), keyDepth * ppu, keyHalf * 2 * ppu);
+
+    c.strokeStyle = '#f1f4fd';
+    c.lineWidth = 6;
+    // Dış çizgi
+    c.strokeRect(3, 3, courtCanvas.width - 6, courtCanvas.height - 6);
+    // Boyalı alan çizgisi ve serbest atış yuvarlağı
+    c.strokeRect(toCx(baseline - keyDepth), toCy(z - keyHalf), keyDepth * ppu, keyHalf * 2 * ppu);
+    c.beginPath();
+    c.arc(toCx(baseline - keyDepth), toCy(z), 1.8 * ppu, Math.PI / 2, Math.PI * 1.5);
+    c.stroke();
+    // Üç sayı çizgisi (mavi)
+    c.strokeStyle = '#9cd3f2';
+    c.beginPath();
+    c.arc(toCx(rimCenter.x), toCy(z), threePointRadius * ppu, Math.PI * 0.5, Math.PI * 1.5);
+    c.stroke();
+    // Orta yuvarlak (sahanın -X ucu). Zemine logo basılmaz: üzerine basılan yüzeyde marka kullanılmıyor.
+    c.strokeStyle = '#f1f4fd';
+    c.beginPath();
+    c.arc(toCx(x - courtW / 2), toCy(z), 1.8 * ppu, -Math.PI / 2, Math.PI / 2);
+    c.stroke();
+
+    const courtTexture = new THREE.CanvasTexture(courtCanvas);
+    courtTexture.colorSpace = THREE.SRGBColorSpace;
+    courtTexture.anisotropy = 8;
     const court = new THREE.Mesh(
-      new THREE.PlaneGeometry(16, 12),
-      this.materials.asphalt
+      new THREE.PlaneGeometry(courtW, courtL),
+      new THREE.MeshStandardMaterial({ map: courtTexture, roughness: 0.85 })
     );
     court.rotation.x = -Math.PI / 2;
     court.position.set(x, 0.01, z);
     court.receiveShadow = true;
     this.scene.add(court);
 
-    // Pota Direği
-    const hoopPost = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.1, 0.1, 4.2, 12),
-      this.materials.metal
-    );
-    hoopPost.position.set(x + 7.5, 2.1, z);
+    // Pota Direği ve kolu
+    const postX = x + 8.3;
+    const hoopPost = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 4.4, 12), this.materials.metal);
+    hoopPost.position.set(postX, 2.2, z);
     hoopPost.castShadow = true;
-    this.scene.add(hoopPost);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.12, 0.12), this.materials.metal);
+    arm.position.set(postX - 0.45, 3.9, z);
+    this.scene.add(hoopPost, arm);
+    this.addCollider(postX - 0.2, postX + 0.2, z - 0.2, z + 0.2);
 
-    // Pota Panyası
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 1.2, 1.8),
-      this.materials.wall
+    // Pota Panyası: beyaz pano, kurum renginde hedef kare
+    const boardX = x + 7.4;
+    const boardCanvas = document.createElement('canvas');
+    boardCanvas.width = 360;
+    boardCanvas.height = 240;
+    const b = boardCanvas.getContext('2d');
+    b.fillStyle = '#f8fafc';
+    b.fillRect(0, 0, 360, 240);
+    b.strokeStyle = '#16205a';
+    b.lineWidth = 14;
+    b.strokeRect(7, 7, 346, 226);
+    b.strokeStyle = this.data.kurum.okul.kurumRengi;
+    b.lineWidth = 9;
+    b.strokeRect(126, 104, 108, 96);
+    const boardTexture = new THREE.CanvasTexture(boardCanvas);
+    boardTexture.colorSpace = THREE.SRGBColorSpace;
+
+    const boardBody = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.2, 1.8), this.materials.wall);
+    boardBody.position.set(boardX + 0.04, 3.8, z);
+    const boardFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.8, 1.2),
+      new THREE.MeshStandardMaterial({ map: boardTexture, roughness: 0.4 })
     );
-    board.position.set(x + 7.4, 3.8, z);
-    this.scene.add(board);
+    boardFace.rotation.y = -Math.PI / 2; // sahaya (-X) bakar
+    boardFace.position.set(boardX - 0.005, 3.8, z);
+    this.scene.add(boardBody, boardFace);
 
-    // Çember
+    // Çember (kurum rengi) ve file
+    const rimRadius = 0.35;
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.35, 0.03, 8, 24),
-      new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3 })
+      new THREE.TorusGeometry(rimRadius, 0.03, 8, 32),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(this.data.kurum.okul.kurumRengi), roughness: 0.3, metalness: 0.4 })
     );
     rim.rotation.x = Math.PI / 2;
-    rim.position.set(x + 7.0, 3.5, z);
-    this.scene.add(rim);
-
-    // İnteraktif Basketbol Topu
-    const ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 16, 16),
-      new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.7 })
+    rim.position.copy(rimCenter);
+    const net = new THREE.Mesh(
+      new THREE.CylinderGeometry(rimRadius, 0.2, 0.5, 14, 3, true),
+      new THREE.MeshBasicMaterial({ color: 0xf1f4fd, wireframe: true, transparent: true, opacity: 0.75 })
     );
-    ball.position.set(x, 0.24, z);
+    net.position.set(rimCenter.x, rimCenter.y - 0.25, rimCenter.z);
+    this.scene.add(rim, net);
+
+    // Basketbol Topu (dikişli doku)
+    const ballCanvas = document.createElement('canvas');
+    ballCanvas.width = 256;
+    ballCanvas.height = 128;
+    const bc = ballCanvas.getContext('2d');
+    bc.fillStyle = '#e46a1c';
+    bc.fillRect(0, 0, 256, 128);
+    bc.strokeStyle = '#2a1408';
+    bc.lineWidth = 4;
+    [0, 64, 128, 192, 256].forEach(u => { bc.beginPath(); bc.moveTo(u, 0); bc.lineTo(u, 128); bc.stroke(); });
+    bc.beginPath(); bc.moveTo(0, 64); bc.lineTo(256, 64); bc.stroke();
+    const ballTexture = new THREE.CanvasTexture(ballCanvas);
+    ballTexture.colorSpace = THREE.SRGBColorSpace;
+
+    const restPosition = new THREE.Vector3(x - 2, 0.24, z);
+    const ball = new THREE.Mesh(
+      new THREE.SphereGeometry(0.24, 24, 16),
+      new THREE.MeshStandardMaterial({ map: ballTexture, roughness: 0.7 })
+    );
+    ball.position.copy(restPosition);
     ball.castShadow = true;
     this.scene.add(ball);
 
-    // Basket Atma Etkileşim Alanı
+    // Basketbol oyununun ihtiyaç duyduğu geometri
+    this.basketballCourt = {
+      ball,
+      net,
+      restPosition,
+      rimCenter,
+      rimRadius,
+      ballRadius: 0.24,
+      threePointRadius,
+      board: { x: boardX, yMin: 3.2, yMax: 4.4, zMin: z - 0.9, zMax: z + 0.9 },
+      post: { x: postX, z, radius: 0.12, height: 4.4 },
+      bounds: { minX: x - courtW / 2, maxX: x + courtW / 2, minZ: z - courtL / 2, maxZ: z + courtL / 2 }
+    };
+
+    // Topu Alma Etkileşim Alanı
     this.registerInteractiveZone(
       'basketball',
-      new THREE.Vector3(x, 0, z),
-      2.5,
-      'Basketbol Sahası',
-      'Şut Atmak için [E] Tuşuna Bas',
+      new THREE.Vector3(restPosition.x, 0, restPosition.z),
+      2.2,
+      'Basketbol Topu',
+      'Topu Al ve Atışa Hazırlan [E]',
       () => {
-        window.gameplayManager?.shootBasketball(ball, new THREE.Vector3(x + 7.0, 3.5, z));
+        window.gameplayManager?.basketball.pickUp();
       }
     );
   }
@@ -461,6 +537,9 @@ export class SchoolCampus {
     // Okul Zili (Duvarda Işıklı Zil)
     this.createSchoolBell(0, 4.3, -35.8);
 
+    // Haftalık Görev Panosu (Sağ duvar, 104'ün kapısından önce)
+    this.createTaskBoard(4.82, -27.3);
+
     // Koridor Arka Duvarı (Z = -36)
     const backWall = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 0.4), this.materials.wall);
     backWall.position.set(0, 2.5, -36);
@@ -488,6 +567,86 @@ export class SchoolCampus {
     const door2 = door1.clone();
     door2.position.x = x + 0.7;
     this.scene.add(door1, door2);
+
+    // Kurum Tabelası: kurum adı + "AI-LA altyapısı ile geliştirilmiştir."
+    const sign = new EntranceSign({ mark: this.data.images.mark });
+    sign.draw(this.data.kurum);
+    const signFrame = new THREE.Mesh(
+      new THREE.BoxGeometry(5.8, 1.08, 0.08),
+      new THREE.MeshStandardMaterial({ color: AILA_NAVY, roughness: 0.4 })
+    );
+    signFrame.position.set(x, 4.35, z + 0.24);
+    const signFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 0.92),
+      new THREE.MeshBasicMaterial({ map: sign.texture, toneMapped: false })
+    );
+    signFace.position.set(x, 4.35, z + 0.29);
+    this.scene.add(signFrame, signFace);
+  }
+
+  createTaskBoard(x, z) {
+    // Pano koridora (-X yönüne) bakar
+    const board = new TaskBoard({ mark: this.data.images.mark });
+    board.draw(this.data.tasks);
+    this.taskBoard = board;
+
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.2, 2.62),
+      new THREE.MeshStandardMaterial({ color: AILA_NAVY, roughness: 0.4 })
+    );
+    frame.position.set(x + 0.04, 2.2, z);
+
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.4, 2.0),
+      new THREE.MeshBasicMaterial({ map: board.texture, toneMapped: false })
+    );
+    face.rotation.y = -Math.PI / 2;
+    face.position.set(x - 0.01, 2.2, z);
+    this.scene.add(frame, face);
+
+    this.registerInteractiveZone(
+      'task_board',
+      new THREE.Vector3(x - 1.8, 0, z),
+      1.8,
+      'Haftalık Görev Panosu',
+      'Görevlerini Gör [E]',
+      () => {
+        window.gameplayManager?.openTaskBoard();
+      }
+    );
+  }
+
+  /**
+   * Sınıfın arka duvarına ders tahtası asar.
+   * style: 'chalk' klasik yeşil tahta, 'smart' AI-LA lacivert akıllı tahta
+   */
+  createLessonBoard(subjectType, { x, y, z, width, height, style }) {
+    const lesson = this.data.lessons[subjectType];
+    if (!lesson) return;
+
+    const canvasW = 1024;
+    const board = new LessonBoard({
+      width: canvasW,
+      height: Math.round(canvasW * (height / width)),
+      style,
+      mark: this.data.images.mark
+    });
+    board.showIdle(lesson);
+    this.lessonBoards[subjectType] = board;
+
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.2, height + 0.2, 0.1),
+      style === 'chalk' ? this.materials.wood : new THREE.MeshStandardMaterial({ color: AILA_NAVY, roughness: 0.4 })
+    );
+    frame.position.set(x, y, z);
+
+    const faceMat = style === 'chalk'
+      ? new THREE.MeshStandardMaterial({ map: board.texture, roughness: 0.85 })
+      : new THREE.MeshBasicMaterial({ map: board.texture, toneMapped: false });
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(width, height), faceMat);
+    face.position.set(x, y, z + 0.06);
+
+    this.scene.add(frame, face);
   }
 
   createSchoolBell(x, y, z) {
@@ -617,13 +776,11 @@ export class SchoolCampus {
 
     this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, 'MATEMATİK SINIFI (101)', true);
 
-    // Büyük Yeşil Matematik Tahtası
-    const board = new THREE.Mesh(
-      new THREE.BoxGeometry(6.5, 2.6, 0.1),
-      new THREE.MeshStandardMaterial({ map: this.boardTexture, roughness: 0.6 })
-    );
-    board.position.set(originX, 2.5, originZ - roomLength / 2 + 0.15);
-    this.scene.add(board);
+    // Büyük Yeşil Matematik Tahtası (bugünün dersi ve aktif soru burada görünür)
+    this.createLessonBoard('math', {
+      x: originX, y: 2.5, z: originZ - roomLength / 2 + 0.2,
+      width: 6.5, height: 2.6, style: 'chalk'
+    });
 
     // Öğretmen Kürsüsü
     this.createTeacherPodium(originX, originZ - roomLength / 2 + 2.4);
@@ -658,6 +815,12 @@ export class SchoolCampus {
     poster.position.set(originX, 2.6, originZ - roomLength / 2 + 0.15);
     this.scene.add(poster);
 
+    // Akıllı Tahta (posterin sağında, dış duvara kadar)
+    this.createLessonBoard('science', {
+      x: originX + 4.85, y: 2.5, z: originZ - roomLength / 2 + 0.2,
+      width: 2.8, height: 1.8, style: 'smart'
+    });
+
     // Laboratuvar Tezgahları (Siyah yüzeyli, musluklu)
     for (let r = 0; r < 2; r++) {
       for (let c = -1; c <= 1; c += 2) {
@@ -681,6 +844,12 @@ export class SchoolCampus {
 
     // Sunucu Kabini (Köşede Parıldayan LED'ler)
     this.createServerRack(originX - 5.5, originZ - 4.5);
+
+    // Akıllı Tahta (arka duvarın ortası; kabin sol köşede kalıyor)
+    this.createLessonBoard('coding', {
+      x: originX + 0.6, y: 2.6, z: originZ - roomLength / 2 + 0.2,
+      width: 5.0, height: 2.2, style: 'smart'
+    });
 
     // Bilgisayar Çalışma Masaları
     for (let r = 0; r < 2; r++) {
@@ -711,6 +880,12 @@ export class SchoolCampus {
     );
     map.position.set(originX, 2.6, originZ - roomLength / 2 + 0.15);
     this.scene.add(map);
+
+    // Akıllı Tahta (haritanın sağında)
+    this.createLessonBoard('history', {
+      x: originX + 4.85, y: 2.5, z: originZ - roomLength / 2 + 0.2,
+      width: 2.8, height: 1.8, style: 'smart'
+    });
 
     // Yan Duvar Kitaplıkları
     this.createBookshelf(originX + 6.3, originZ);
@@ -859,7 +1034,7 @@ export class SchoolCampus {
   createDoorSign(x, y, z, text, isLeft) {
     const sign = new THREE.Mesh(
       new THREE.BoxGeometry(0.08, 0.5, 1.8),
-      new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.3 })
+      new THREE.MeshStandardMaterial({ color: AILA_NAVY, roughness: 0.3 })
     );
     sign.position.set(x, y, z);
     this.scene.add(sign);
@@ -926,7 +1101,7 @@ export class SchoolCampus {
         info.desc,
         () => {
           // Oyuncuyu sandalyeye oturt ve ders modalını aç
-          window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 0.75), 0);
+          window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 0.75), Math.PI); // Tahtaya (-Z) dönük
           window.gameplayManager?.startLesson(subjectType);
         }
       );
@@ -982,7 +1157,7 @@ export class SchoolCampus {
         'Fen & Kimya Deney Masası',
         'Kimya Deneyi Yap & Derse Katıl [E]',
         () => {
-          window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 1.2), 0);
+          window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 1.2), Math.PI); // Tahtaya (-Z) dönük
           window.gameplayManager?.startLesson('science');
         }
       );
@@ -1039,7 +1214,7 @@ export class SchoolCampus {
         'Yazılım & Kodlama İstasyonu',
         'Kodlama Egzersizine Başla [E]',
         () => {
-          window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 0.75), 0);
+          window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 0.75), Math.PI); // Tahtaya (-Z) dönük
           window.gameplayManager?.startLesson('coding');
         }
       );
@@ -1080,6 +1255,77 @@ export class SchoolCampus {
 
     // Koridorda Konuşan Öğrenci Arkadaş
     this.createNPC(2.0, 1.0, -20, 0xd97706, 'Can (Sınıf Arkadaşın)', 'Zil çalmak üzere! Not ortalamanı yüksek tutmayı unutma.');
+
+    // AI-LA Rehber: logodaki gülen "A", girişte karşılar
+    this.createMascot(-3.0, 6.6);
+  }
+
+  createMascot(x, z) {
+    const group = new THREE.Group();
+
+    // "A" silueti; alttaki kemer iki bacağı ayırır
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.65, 0);
+    shape.lineTo(-0.12, 1.42);
+    shape.quadraticCurveTo(0, 1.58, 0.12, 1.42);
+    shape.lineTo(0.65, 0);
+    shape.lineTo(0.36, 0);
+    shape.quadraticCurveTo(0, 0.62, -0.36, 0);
+    shape.lineTo(-0.65, 0);
+
+    const depth = 0.32;
+    const bevel = 0.05;
+    const bodyGeo = new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: bevel,
+      bevelSize: 0.04,
+      bevelSegments: 3,
+      curveSegments: 16
+    });
+    bodyGeo.translate(0, 0, -depth / 2);
+
+    const body = new THREE.Mesh(bodyGeo, new THREE.MeshStandardMaterial({
+      color: AILA_INDIGO,
+      roughness: 0.35,
+      metalness: 0.1,
+      emissive: 0x2a3180,
+      emissiveIntensity: 0.35
+    }));
+    body.castShadow = true;
+    group.add(body);
+
+    // Yüz: iki göz ve gülümseme (logodaki beyaz boşluklar)
+    const faceMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const faceZ = depth / 2 + bevel + 0.01;
+    [-0.13, 0.13].forEach(ex => {
+      const eye = new THREE.Mesh(new THREE.CircleGeometry(0.075, 20), faceMat);
+      eye.position.set(ex, 0.8, faceZ);
+      group.add(eye);
+    });
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 24, Math.PI), faceMat);
+    smile.rotation.z = Math.PI;
+    smile.position.set(0, 0.64, faceZ);
+    group.add(smile);
+
+    const baseY = 0.35;
+    group.position.set(x, baseY, z);
+    this.scene.add(group);
+    this.addCollider(x - 0.5, x + 0.5, z - 0.35, z + 0.35);
+
+    this.animatedObjects.push({ mesh: group, type: 'mascot', baseY });
+    this.mascotPosition = new THREE.Vector3(x, 0, z);
+
+    this.registerInteractiveZone(
+      'aila_guide',
+      new THREE.Vector3(x, 0, z + 1.1),
+      2.0,
+      'AI-LA Rehber',
+      'Kampüsü Tanı [E]',
+      () => {
+        window.gameplayManager?.openGuide();
+      }
+    );
   }
 
   createNPC(x, y, z, coatColor, name, speech) {
@@ -1139,6 +1385,10 @@ export class SchoolCampus {
       } else if (item.type === 'flag') {
         // Bayrak dalgalanma efekti
         item.mesh.rotation.y = Math.sin(time * 4) * 0.2;
+      } else if (item.type === 'mascot') {
+        // Rehber hafifçe süzülür ve etrafına bakınır
+        item.mesh.position.y = item.baseY + Math.sin(time * 2) * 0.08;
+        item.mesh.rotation.y = Math.sin(time * 0.7) * 0.35;
       }
     });
   }

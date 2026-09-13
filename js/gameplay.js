@@ -1,131 +1,183 @@
 import { soundEngine } from './audio.js';
+import { ProgressStore } from './storage.js';
+import { BasketballGame } from './basketball.js';
 
 /**
  * Oyun Mekanikleri, Dersler, Karne ve Etkileşim Yöneticisi
  */
 
+const LETTERS = ['A', 'B', 'C', 'D'];
+
+// Rehberin kampüsü tanıttığı sayfalar
+const GUIDE_PAGES = [
+  {
+    title: 'Merhaba, ben AI-LA!',
+    text: 'Bu kampüste dersler, sorular ve görevler öğretmenlerinin AI-LA\'da hazırlayıp onayladığı içerikten gelir. Onaylanmamış hiçbir soru tahtaya çıkmaz.'
+  },
+  {
+    title: 'Tahtalara bak',
+    text: 'Her sınıfın tahtasında bugünün dersi yazar. Sıraya yaklaş ve [E] ile derse başla. Yanlış cevap verirsen sana ipucu veririm; ikinci denemede doğru bulursan yarım puan alırsın.'
+  },
+  {
+    title: 'Koridordaki görev panosu',
+    text: 'Haftalık TYMM görevlerin koridorda, 104\'ün kapısının yanındaki panoda. Hangi görevin yapılacağını, hangisinin öğretmende olduğunu ve yapay zekânın kriterleri nasıl okuduğunu orada görürsün.'
+  },
+  {
+    title: 'Karnen kaybolmaz',
+    text: 'Notların ve kıyafet seçimlerin bu cihazda saklanır. Zil çalınca görev çubuğu seni sıradaki derse yönlendirir. Bu bir Faz 0 demosu: sorular ve görevler örnek veridir.'
+  }
+];
+
+function shuffle(list) {
+  const arr = list.slice();
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function hexToNumber(hex) {
+  return parseInt(String(hex).replace('#', ''), 16);
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+function letterGradeFor(scorePct) {
+  if (scorePct >= 90) return 'A+';
+  if (scorePct >= 70) return 'A';
+  if (scorePct >= 50) return 'B';
+  return 'C';
+}
+
 export class GameplayManager {
-  constructor(school, player) {
+  constructor(school, player, data) {
     this.school = school;
     this.player = player;
+    this.data = data;
+    this.lessons = data.lessons;
+
+    const { kurum } = data;
 
     // Öğrenci Durumu & Karne Verileri
     this.studentData = {
-      name: 'Deniz Yılmaz',
-      number: '1042',
-      class: '11-A',
+      name: kurum.ogrenci.ad,
+      number: kurum.ogrenci.no,
+      class: kurum.ogrenci.sinif,
       energy: 100,
-      grades: {
-        math: null,
-        science: null,
-        coding: null,
-        history: null
-      }
+      grades: Object.fromEntries(Object.keys(this.lessons).map(key => [key, null]))
     };
 
     // Okul Zamanı ve Ders Takvimi
-    this.periods = [
-      { time: '09:00', name: '1. Ders: Matematik (Oda 101)', quest: 'Matematik sınıfına (101) git ve derse katıl', type: 'math' },
-      { time: '10:15', name: '2. Ders: Fen & Fizik Labı (Oda 102)', quest: 'Fen Laboratuvarına (102) geç ve deneye başla', type: 'science' },
-      { time: '11:30', name: 'Teneffüs: Kantin & Bahçe', quest: 'Kantinden atıştırmalık al veya bahçede basket at', type: 'recess' },
-      { time: '12:45', name: '3. Ders: Bilişim & Kodlama (Oda 103)', quest: 'Bilişim Laboratuvarına (103) git ve kod yaz', type: 'coding' },
-      { time: '14:00', name: '4. Ders: Tarih & Edebiyat (Oda 104)', quest: 'Tarih sınıfına (104) geç ve sınava katıl', type: 'history' },
-      { time: '15:15', name: 'Günün Sonu: Serbest Zaman', quest: 'Karne butonuna basarak notlarını incele!', type: 'free' }
-    ];
+    this.periods = kurum.dersProgrami.map(p => ({
+      time: p.saat,
+      name: p.ad,
+      quest: p.gorev,
+      type: p.tur
+    }));
     this.currentPeriodIndex = 0;
 
-    // Ders Soruları Havuzu
-    this.quizQuestions = {
-      math: [
-        {
-          q: 'Bir dik üçgende dik kenarlar 6 cm ve 8 cm ise hipotenüs uzunluğu kaç cm\'dir?',
-          opts: ['9 cm', '10 cm', '12 cm', '14 cm'],
-          ans: 1,
-          exp: 'Pisagor teoremine göre: √(6² + 8²) = √(36 + 64) = √100 = 10 cm!'
-        },
-        {
-          q: '2x + 14 = 30 denkleminde x kaçtır?',
-          opts: ['6', '8', '10', '12'],
-          ans: 1,
-          exp: '2x = 30 - 14 = 16 => x = 8.'
-        },
-        {
-          q: 'Yarıçapı r = 5 olan bir dairenin çevresi nedir? (π = 3 alınız)',
-          opts: ['15', '25', '30', '75'],
-          ans: 2,
-          exp: 'Dairenin çevresi 2 * π * r = 2 * 3 * 5 = 30.'
-        }
-      ],
-      science: [
-        {
-          q: 'Suyun kimyasal formülü ve moleküler yapısı hangisidir?',
-          opts: ['CO₂ (Karbondioksit)', 'H₂O (İki Hidrojen, Bir Oksijen)', 'NaCl (Sodyum Klorür)', 'CH₄ (Metan)'],
-          ans: 1,
-          exp: 'Su molekülü iki hidrojen ve bir oksijen atomunun kovalent bağıyla (H₂O) oluşur.'
-        },
-        {
-          q: 'Dünya yüzeyindeki ortalama yerçekimi ivmesi (g) yaklaşık kaç m/s²\'dir?',
-          opts: ['5.2 m/s²', '9.8 m/s²', '12.4 m/s²', '15.0 m/s²'],
-          ans: 1,
-          exp: 'Dünya\'da standart yerçekimi ivmesi yaklaşık 9.80665 m/s² olarak kabul edilir.'
-        },
-        {
-          q: 'Bitkilerin güneş ışığı ve klorofil yardımıyla besin üretmesi sürecine ne denir?',
-          opts: ['Fermantasyon', 'Oksidasyon', 'Fotosentez', 'Süblimleşme'],
-          ans: 2,
-          exp: 'Fotosentez sayesinde bitkiler su ve karbondioksiti glikoz ve oksijene dönüştürür.'
-        }
-      ],
-      coding: [
-        {
-          q: 'Programlamada hangisi döngü (loop) yapısı oluşturmak için kullanılır?',
-          opts: ['if / else', 'for / while', 'return', 'const'],
-          ans: 1,
-          exp: 'Bir kod bloğunu birden fazla kez tekrarlamak için for ve while döngüleri kullanılır.'
-        },
-        {
-          q: 'Aşağıdakilerden hangisi bir web sayfasının stil ve tasarımını tanımlar?',
-          opts: ['HTML', 'SQL', 'CSS (Cascading Style Sheets)', 'Python'],
-          ans: 2,
-          exp: 'CSS, HTML elemanlarının renk, konum, animasyon ve görsel düzenini belirler.'
-        },
-        {
-          q: 'İkili (Binary) sayı sisteminde 101 sayısı onluk tabanda kaça eşittir?',
-          opts: ['3', '5', '6', '7'],
-          ans: 1,
-          exp: '(1 * 2²) + (0 * 2¹) + (1 * 2⁰) = 4 + 0 + 1 = 5.'
-        }
-      ],
-      history: [
-        {
-          q: 'Türkiye Cumhuriyeti hangi yılda ilan edilmiştir?',
-          opts: ['1919', '1920', '1923', '1938'],
-          ans: 2,
-          exp: '29 Ekim 1923 tarihinde Cumhuriyet resmen ilan edilmiştir.'
-        },
-        {
-          q: 'Matbaayı hareketli harflerle modern hale getiren ve basım devrimini başlatan mucit kimdir?',
-          opts: ['Johannes Gutenberg', 'Isaac Newton', 'Galileo Galilei', 'Leonardo da Vinci'],
-          ans: 0,
-          exp: 'Johannes Gutenberg 1440 yılında hareketli tipo baskı makinesini icat etmiştir.'
-        },
-        {
-          q: 'Dünyanın yedi harikasından biri olan Keops Piramidi hangi ülkededir?',
-          opts: ['Yunanistan', 'Mısır', 'İtalya', 'Irak'],
-          ans: 1,
-          exp: 'Gize Piramitleri ve Keops Piramidi Mısır\'ın Kahire kenti yakınlarında yer alır.'
-        }
-      ]
+    // Dolap renkleri (ilk seçenekler varsayılan)
+    this.blazerColors = [
+      { hex: hexToNumber(kurum.okul.kurumRengi), bg: kurum.okul.kurumRengi, name: 'Kurum Rengi' },
+      { hex: 0x1e3a8a, bg: '#1e3a8a', name: 'Klasik Lacivert' },
+      { hex: 0x5f69b0, bg: '#5f69b0', name: 'AI-LA İndigo' },
+      { hex: 0x065f46, bg: '#065f46', name: 'Zümrüt Yeşil' },
+      { hex: 0x0f172a, bg: '#0f172a', name: 'Gece Siyahı' }
+    ];
+    this.backpackColors = [
+      { hex: 0x4283c3, bg: '#4283c3', name: 'AI-LA Mavisi' },
+      { hex: 0x9cd3f2, bg: '#9cd3f2', name: 'Gök Mavisi' },
+      { hex: 0xa855f7, bg: '#a855f7', name: 'Mor Neon' },
+      { hex: 0xef4444, bg: '#ef4444', name: 'Alev Kırmızı' },
+      { hex: 0x1e293b, bg: '#1e293b', name: 'Koyu Gri' }
+    ];
+    this.customization = {
+      blazerColor: this.blazerColors[0].hex,
+      backpackColor: this.backpackColors[0].hex
     };
+
+    // Kalıcı ilerleme
+    this.store = new ProgressStore(this.studentData.number);
+    this.restoreProgress();
 
     // Aktif Quiz Durumu
     this.activeQuiz = null;
     this.currentQuestionIdx = 0;
-    this.quizScore = 0;
+    this.attempt = null;
+    this.guidePage = 0;
 
     this.initDOM();
+    this.applyBranding();
     this.updateHUD();
     this.initMinimap();
+
+    // Basketbol mini oyunu (rekor seri kalıcı)
+    this.basketball = new BasketballGame({
+      court: school.basketballCourt,
+      player,
+      gameplay: this,
+      saved: this.savedBasket
+    });
+  }
+
+  /**
+   * KALICILIK
+   */
+  restoreProgress() {
+    const saved = this.store.load();
+    this.savedBasket = saved?.basket ?? null;
+    if (saved) {
+      for (const key of Object.keys(this.studentData.grades)) {
+        const g = saved.grades?.[key];
+        if (g && Number.isFinite(g.score)) this.studentData.grades[key] = g;
+      }
+      if (Number.isInteger(saved.currentPeriodIndex)
+        && saved.currentPeriodIndex >= 0
+        && saved.currentPeriodIndex < this.periods.length) {
+        this.currentPeriodIndex = saved.currentPeriodIndex;
+      }
+      if (this.blazerColors.some(c => c.hex === saved.blazerColor)) {
+        this.customization.blazerColor = saved.blazerColor;
+      }
+      if (this.backpackColors.some(c => c.hex === saved.backpackColor)) {
+        this.customization.backpackColor = saved.backpackColor;
+      }
+    }
+    this.player.setBlazerColor(this.customization.blazerColor);
+    this.player.setBackpackColor(this.customization.backpackColor);
+  }
+
+  persistProgress() {
+    this.store.save({
+      grades: this.studentData.grades,
+      currentPeriodIndex: this.currentPeriodIndex,
+      blazerColor: this.customization.blazerColor,
+      backpackColor: this.customization.backpackColor,
+      basket: this.basketball ? this.basketball.getSaveData() : this.savedBasket
+    });
+  }
+
+  changeEnergy(amount) {
+    this.studentData.energy = Math.max(0, Math.min(100, this.studentData.energy + amount));
+    if (this.energyFillEl) this.energyFillEl.style.width = `${this.studentData.energy}%`;
+  }
+
+  resetProgress() {
+    this.store.clear();
+    for (const key of Object.keys(this.studentData.grades)) this.studentData.grades[key] = null;
+    this.currentPeriodIndex = 0;
+    for (const [key, board] of Object.entries(this.school.lessonBoards)) {
+      board.showIdle(this.lessons[key]);
+    }
+    this.updateHUD();
+    this.openReportCard();
+    this.showToast('Karne sıfırlandı. Gün 09:00 matematik dersiyle yeniden başlıyor.');
   }
 
   initDOM() {
@@ -140,6 +192,7 @@ export class GameplayManager {
 
     // Buton Dinleyicileri
     document.getElementById('btn-report')?.addEventListener('click', () => this.openReportCard());
+    document.getElementById('btn-tasks')?.addEventListener('click', () => this.openTaskBoard());
     document.getElementById('btn-bell')?.addEventListener('click', () => this.ringBellManually());
     document.getElementById('btn-sound')?.addEventListener('click', (e) => {
       const muted = soundEngine.toggleMute();
@@ -152,11 +205,48 @@ export class GameplayManager {
       document.getElementById('btn-mobile-toggle').classList.toggle('active', isMob);
     });
 
-    // Modal Kapatma Butonları
+    // Modal Kapatma Butonları (yalnızca kendi penceresini kapatır)
     document.querySelectorAll('.modal-close-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.modal-overlay').forEach(m => m.classList.remove('active'));
+        const overlay = btn.closest('.modal-overlay');
+        overlay?.classList.remove('active');
+        if (overlay?.id === 'lesson-modal') this.abandonLessonIfUnfinished();
       });
+    });
+
+    // Quiz
+    document.getElementById('quiz-next')?.addEventListener('click', () => this.goToNextQuestion());
+    document.getElementById('quiz-open-report')?.addEventListener('click', () => {
+      document.getElementById('lesson-modal').classList.remove('active');
+      this.openReportCard();
+    });
+
+    // Karne sıfırlama: yanlışlıkla silinmesin diye iki adımlı
+    const resetBtn = document.getElementById('btn-reset-progress');
+    resetBtn?.addEventListener('click', () => {
+      if (resetBtn.dataset.confirm === '1') {
+        resetBtn.dataset.confirm = '';
+        resetBtn.textContent = 'Karneyi Sıfırla';
+        this.resetProgress();
+        return;
+      }
+      resetBtn.dataset.confirm = '1';
+      resetBtn.textContent = 'Silmek için tekrar bas';
+      clearTimeout(this.resetTimer);
+      this.resetTimer = setTimeout(() => {
+        resetBtn.dataset.confirm = '';
+        resetBtn.textContent = 'Karneyi Sıfırla';
+      }, 3000);
+    });
+
+    // Rehber
+    document.getElementById('guide-prev')?.addEventListener('click', () => this.renderGuidePage(this.guidePage - 1));
+    document.getElementById('guide-next')?.addEventListener('click', () => {
+      if (this.guidePage >= GUIDE_PAGES.length - 1) {
+        document.getElementById('guide-modal').classList.remove('active');
+      } else {
+        this.renderGuidePage(this.guidePage + 1);
+      }
     });
 
     // İpucu tıklandığında etkileşimi çalıştır
@@ -169,66 +259,56 @@ export class GameplayManager {
     this.initLockerSwatches();
   }
 
+  applyBranding() {
+    const { kurum, images } = this.data;
+    document.title = `${kurum.kampusAdi} · ${kurum.okul.ad}`;
+    document.documentElement.style.setProperty('--kurum', kurum.okul.kurumRengi);
+
+    const logo = document.getElementById('school-logo');
+    if (logo && images.mark) logo.src = images.mark.src;
+    document.getElementById('school-name').textContent = kurum.okul.ad;
+    document.getElementById('report-student-name').textContent = this.studentData.name;
+    document.getElementById('report-student-meta').textContent =
+      `Öğrenci No: ${this.studentData.number} • Sınıf: ${this.studentData.class}`;
+    document.getElementById('report-year').textContent = `${kurum.okul.egitimYili} Eğitim Öğretim Yılı`;
+    document.querySelectorAll('[data-aila-imza]').forEach(node => { node.textContent = kurum.altyapiImzasi; });
+    document.querySelectorAll('img[data-aila-mark]').forEach(img => { if (images.mark) img.src = images.mark.src; });
+  }
+
   initLockerSwatches() {
-    // Ceket Renkleri
-    const blazerColors = [
-      { hex: 0x1e3a8a, bg: '#1e3a8a', name: 'Klasik Lacivert' },
-      { hex: 0xb91c1c, bg: '#b91c1c', name: 'Bordo Kırmızı' },
-      { hex: 0x065f46, bg: '#065f46', name: 'Zümrüt Yeşil' },
-      { hex: 0x0f172a, bg: '#0f172a', name: 'Gece Siyahı' },
-      { hex: 0xd97706, bg: '#d97706', name: 'Hardal Sarısı' }
-    ];
-
-    const blazerContainer = document.getElementById('blazer-swatches');
-    if (blazerContainer) {
-      blazerContainer.innerHTML = '';
-      blazerColors.forEach((col, idx) => {
-        const swatch = document.createElement('div');
-        swatch.className = `color-swatch ${idx === 0 ? 'selected' : ''}`;
+    const build = (containerId, colors, key, apply, label) => {
+      const container = document.getElementById(containerId);
+      if (!container) return;
+      container.innerHTML = '';
+      colors.forEach(col => {
+        const swatch = document.createElement('button');
+        swatch.type = 'button';
+        swatch.className = `color-swatch ${col.hex === this.customization[key] ? 'selected' : ''}`;
         swatch.style.backgroundColor = col.bg;
         swatch.title = col.name;
+        swatch.setAttribute('aria-label', col.name);
         swatch.onclick = () => {
-          blazerContainer.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+          container.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
           swatch.classList.add('selected');
-          this.player.setBlazerColor(col.hex);
+          this.customization[key] = col.hex;
+          apply(col.hex);
+          this.persistProgress();
           soundEngine.playInteract();
-          this.showToast(`Ceket rengi değiştirildi: ${col.name}`);
+          this.showToast(`${label} değiştirildi: ${col.name}`);
         };
-        blazerContainer.appendChild(swatch);
+        container.appendChild(swatch);
       });
-    }
+    };
 
-    // Çanta Renkleri
-    const backpackColors = [
-      { hex: 0x06b6d4, bg: '#06b6d4', name: 'Turkuaz Mavi' },
-      { hex: 0xa855f7, bg: '#a855f7', name: 'Mor Neon' },
-      { hex: 0xef4444, bg: '#ef4444', name: 'Alev Kırmızı' },
-      { hex: 0x10b981, bg: '#10b981', name: 'Nane Yeşili' },
-      { hex: 0x1e293b, bg: '#1e293b', name: 'Koyu Gri' }
-    ];
-
-    const backpackContainer = document.getElementById('backpack-swatches');
-    if (backpackContainer) {
-      backpackContainer.innerHTML = '';
-      backpackColors.forEach((col, idx) => {
-        const swatch = document.createElement('div');
-        swatch.className = `color-swatch ${idx === 0 ? 'selected' : ''}`;
-        swatch.style.backgroundColor = col.bg;
-        swatch.title = col.name;
-        swatch.onclick = () => {
-          backpackContainer.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
-          swatch.classList.add('selected');
-          this.player.setBackpackColor(col.hex);
-          soundEngine.playInteract();
-          this.showToast(`Çanta rengi değiştirildi: ${col.name}`);
-        };
-        backpackContainer.appendChild(swatch);
-      });
-    }
+    build('blazer-swatches', this.blazerColors, 'blazerColor', hex => this.player.setBlazerColor(hex), 'Ceket rengi');
+    build('backpack-swatches', this.backpackColors, 'backpackColor', hex => this.player.setBackpackColor(hex), 'Çanta rengi');
   }
 
   update(delta) {
-    // 1. Etkileşim Alanlarını Kontrol Et
+    // 1. Basketbol (top eldeyken [E] atış içindir, etkileşim noktalarını tetiklemez)
+    this.basketball.update(delta);
+
+    // 2. Etkileşim Alanlarını Kontrol Et
     this.checkInteractiveZones();
 
     // 2. Enerji Tüketimi (Koşarken hafif azalır)
@@ -244,6 +324,13 @@ export class GameplayManager {
   }
 
   checkInteractiveZones() {
+    if (this.basketball.active) {
+      this.currentActiveZone = null;
+      this.promptEl?.classList.remove('visible');
+      if (window.controlsManager) window.controlsManager.interactRequested = false;
+      return;
+    }
+
     const playerPos = this.player.position;
     let closestZone = null;
     let minDist = Infinity;
@@ -279,119 +366,208 @@ export class GameplayManager {
     }
   }
 
+  /**
+   * DERS & QUIZ
+   */
   startLesson(subjectType) {
-    const questions = this.quizQuestions[subjectType];
-    if (!questions) return;
+    const lesson = this.lessons[subjectType];
+    if (!lesson) return;
+    if (lesson.sorular.length === 0) {
+      this.showToast(`${lesson.ad} için henüz öğretmen onaylı soru yok.`);
+      return;
+    }
 
     soundEngine.playInteract();
+
+    // Havuzdan rastgele sorular, her soruda şıklar karışık
+    const count = Math.min(lesson.soruSayisi || 3, lesson.sorular.length);
+    const questions = shuffle(lesson.sorular).slice(0, count).map(q => {
+      const order = shuffle(q.opts.map((_, i) => i));
+      return {
+        data: q,
+        options: order.map(i => q.opts[i]),
+        correctIdx: order.indexOf(q.ans)
+      };
+    });
+
     this.activeQuiz = {
       subject: subjectType,
-      questions: questions
+      lesson,
+      questions,
+      points: 0,
+      firstTry: 0,
+      secondTry: 0,
+      hintsUsed: 0,
+      finished: false
     };
     this.currentQuestionIdx = 0;
-    this.quizScore = 0;
 
-    const modal = document.getElementById('lesson-modal');
-    const titleEl = document.getElementById('lesson-modal-title');
-    const subtitleEl = document.getElementById('lesson-modal-subtitle');
-    const iconEl = document.getElementById('lesson-modal-icon');
-
-    const subjectTitles = {
-      math: { title: 'Matematik Dersi (101)', subtitle: 'Kürsü & Soru Çözümü', icon: '📐' },
-      science: { title: 'Fen Bilimleri & Fizik Labı (102)', subtitle: 'Deney & Teori Sınavı', icon: '🧪' },
-      coding: { title: 'Bilişim & Kodlama Labı (103)', subtitle: 'Algoritma & Programlama', icon: '💻' },
-      history: { title: 'Tarih & Edebiyat Dersi (104)', subtitle: 'Genel Kültür & Tarih', icon: '📜' }
-    };
-
-    const sInfo = subjectTitles[subjectType];
-    if (titleEl) titleEl.textContent = sInfo.title;
-    if (subtitleEl) subtitleEl.textContent = sInfo.subtitle;
-    if (iconEl) iconEl.textContent = sInfo.icon;
+    document.getElementById('lesson-modal-title').textContent = lesson.baslik;
+    document.getElementById('lesson-modal-subtitle').textContent = lesson.altBaslik;
+    document.getElementById('lesson-modal-icon').textContent = lesson.ikon;
 
     document.getElementById('quiz-result-banner').style.display = 'none';
     document.getElementById('quiz-content').style.display = 'block';
 
-    modal.classList.add('active');
+    document.getElementById('lesson-modal').classList.add('active');
     this.renderCurrentQuestion();
   }
 
   renderCurrentQuestion() {
-    const qData = this.activeQuiz.questions[this.currentQuestionIdx];
-    const totalQ = this.activeQuiz.questions.length;
+    const quiz = this.activeQuiz;
+    const item = quiz.questions[this.currentQuestionIdx];
+    const totalQ = quiz.questions.length;
+    this.attempt = { wrong: [], resolved: false, revealed: false };
 
     document.getElementById('quiz-q-num').textContent = `SORU ${this.currentQuestionIdx + 1} / ${totalQ}`;
-    document.getElementById('quiz-q-text').textContent = qData.q;
+    document.getElementById('quiz-q-text').textContent = item.data.q;
+    document.getElementById('quiz-source').textContent =
+      `Kaynak: ${item.data.kaynak} · Onaylayan: ${item.data.onay.ogretmen}`;
     document.getElementById('quiz-progress-fill').style.width = `${((this.currentQuestionIdx + 1) / totalQ) * 100}%`;
+
+    document.getElementById('quiz-hint').hidden = true;
+    document.getElementById('quiz-feedback').hidden = true;
+    document.getElementById('quiz-next').hidden = true;
 
     const optionsList = document.getElementById('quiz-options-list');
     optionsList.innerHTML = '';
 
-    const letters = ['A', 'B', 'C', 'D'];
-    qData.opts.forEach((optText, idx) => {
+    item.options.forEach((optText, idx) => {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'quiz-option-btn';
-      btn.innerHTML = `
-        <span class="quiz-option-letter">${letters[idx]}</span>
-        <span>${optText}</span>
-      `;
-
-      btn.onclick = () => {
-        // Seçenek butonlarını kitle
-        optionsList.querySelectorAll('.quiz-option-btn').forEach(b => b.disabled = true);
-
-        if (idx === qData.ans) {
-          btn.classList.add('correct');
-          this.quizScore++;
-          soundEngine.playCorrect();
-          this.showToast('Tebrikler! Doğru cevap.');
-        } else {
-          btn.classList.add('wrong');
-          optionsList.children[qData.ans].classList.add('correct');
-          soundEngine.playWrong();
-          this.showToast(`Yanlış! Doğru cevap: ${letters[qData.ans]}`);
-        }
-
-        // Sonraki soruya geç veya sonucu göster
-        setTimeout(() => {
-          this.currentQuestionIdx++;
-          if (this.currentQuestionIdx < totalQ) {
-            this.renderCurrentQuestion();
-          } else {
-            this.finishQuiz();
-          }
-        }, 1200);
-      };
-
+      btn.append(el('span', 'quiz-option-letter', LETTERS[idx]), el('span', null, optText));
+      btn.onclick = () => this.handleAnswer(idx);
       optionsList.appendChild(btn);
+    });
+
+    this.updateLessonBoard();
+  }
+
+  handleAnswer(idx) {
+    const quiz = this.activeQuiz;
+    const attempt = this.attempt;
+    if (!quiz || attempt.resolved || attempt.wrong.includes(idx)) return;
+
+    const item = quiz.questions[this.currentQuestionIdx];
+    const buttons = document.getElementById('quiz-options-list').children;
+
+    if (idx === item.correctIdx) {
+      const firstTry = attempt.wrong.length === 0;
+      quiz.points += firstTry ? 1 : 0.5;
+      if (firstTry) quiz.firstTry++; else quiz.secondTry++;
+
+      buttons[idx].classList.add('correct');
+      soundEngine.playCorrect();
+      this.resolveQuestion(true, firstTry
+        ? 'Doğru! İlk denemede buldun.'
+        : 'Doğru! İpucuyla buldun, yarım puan kazandın.');
+      return;
+    }
+
+    attempt.wrong.push(idx);
+    buttons[idx].classList.add('wrong');
+    buttons[idx].disabled = true;
+    soundEngine.playWrong();
+
+    if (attempt.wrong.length === 1) {
+      // İlk yanlış: cevabı söyleme, ipucu ver
+      quiz.hintsUsed++;
+      document.getElementById('quiz-hint-text').textContent =
+        item.data.ipucu || 'Soruyu bir kez daha, yavaşça oku. Seçenekleri tek tek eleyerek dene.';
+      document.getElementById('quiz-hint').hidden = false;
+      this.updateLessonBoard();
+    } else {
+      // İkinci yanlış: doğru cevabı ve açıklamayı göster
+      attempt.revealed = true;
+      buttons[item.correctIdx].classList.add('correct');
+      this.resolveQuestion(false, `Doğru cevap ${LETTERS[item.correctIdx]} şıkkıydı.`);
+    }
+  }
+
+  resolveQuestion(isCorrect, headline) {
+    const quiz = this.activeQuiz;
+    const item = quiz.questions[this.currentQuestionIdx];
+    this.attempt.resolved = true;
+
+    document.querySelectorAll('#quiz-options-list .quiz-option-btn').forEach(b => { b.disabled = true; });
+
+    const feedback = document.getElementById('quiz-feedback');
+    feedback.classList.toggle('ok', isCorrect);
+    feedback.classList.toggle('bad', !isCorrect);
+    document.getElementById('quiz-feedback-title').textContent = headline;
+    document.getElementById('quiz-feedback-text').textContent = item.data.exp || '';
+    feedback.hidden = false;
+
+    const next = document.getElementById('quiz-next');
+    const isLast = this.currentQuestionIdx === quiz.questions.length - 1;
+    next.textContent = isLast ? 'Sonucu Gör' : 'Sonraki Soru';
+    next.hidden = false;
+    next.focus({ preventScroll: true });
+
+    this.updateLessonBoard();
+  }
+
+  goToNextQuestion() {
+    if (!this.activeQuiz || !this.attempt?.resolved) return;
+    this.currentQuestionIdx++;
+    if (this.currentQuestionIdx < this.activeQuiz.questions.length) {
+      this.renderCurrentQuestion();
+    } else {
+      this.finishQuiz();
+    }
+  }
+
+  updateLessonBoard() {
+    const quiz = this.activeQuiz;
+    const board = this.school.lessonBoards[quiz?.subject];
+    if (!board) return;
+    const item = quiz.questions[this.currentQuestionIdx];
+    const attempt = this.attempt;
+    const showCorrect = attempt.resolved && (attempt.revealed || !attempt.wrong.includes(item.correctIdx));
+    board.showQuestion(quiz.lesson, item.data, item.options, this.currentQuestionIdx, quiz.questions.length, {
+      wrong: attempt.wrong,
+      correct: showCorrect ? item.correctIdx : null
     });
   }
 
+  abandonLessonIfUnfinished() {
+    const quiz = this.activeQuiz;
+    if (!quiz || quiz.finished) return;
+    this.school.lessonBoards[quiz.subject]?.showIdle(quiz.lesson);
+    this.activeQuiz = null;
+    this.showToast('Dersten çıktın. Sıraya dönüp [E] ile yeniden başlayabilirsin.');
+  }
+
   finishQuiz() {
+    const quiz = this.activeQuiz;
+    quiz.finished = true;
+
     document.getElementById('quiz-content').style.display = 'none';
-    const resultBanner = document.getElementById('quiz-result-banner');
-    resultBanner.style.display = 'flex';
+    document.getElementById('quiz-result-banner').style.display = 'flex';
 
-    const totalQ = this.activeQuiz.questions.length;
-    const scorePct = Math.round((this.quizScore / totalQ) * 100);
+    const totalQ = quiz.questions.length;
+    const scorePct = Math.round((quiz.points / totalQ) * 100);
+    const letterGrade = letterGradeFor(scorePct);
+    const wrong = totalQ - quiz.firstTry - quiz.secondTry;
 
-    let letterGrade = 'C';
-    if (scorePct >= 90) letterGrade = 'A+';
-    else if (scorePct >= 70) letterGrade = 'A';
-    else if (scorePct >= 50) letterGrade = 'B';
-
-    this.studentData.grades[this.activeQuiz.subject] = {
+    this.studentData.grades[quiz.subject] = {
       score: scorePct,
-      grade: letterGrade
+      grade: letterGrade,
+      ipucu: quiz.hintsUsed,
+      tarih: new Date().toISOString()
     };
 
+    const summary = `${quiz.firstTry} ilk denemede · ${quiz.secondTry} ipucuyla · ${wrong} yanlış`;
     document.getElementById('quiz-score-badge').textContent = `${scorePct} PUAN (${letterGrade})`;
-    document.getElementById('quiz-summary-text').textContent =
-      `Dersi başarıyla tamamladın! Notun karnene işlendi. (${this.quizScore}/${totalQ} Doğru)`;
+    document.getElementById('quiz-summary-text').textContent = `${summary}. Notun karnene işlendi.`;
+
+    this.school.lessonBoards[quiz.subject]?.showResult(quiz.lesson, scorePct, summary);
 
     this.player.triggerCheer();
     this.updateHUD();
 
-    // Bir sonraki derse geç
+    // Bir sonraki derse geç (kalıcı kayıt advancePeriod içinde)
     this.advancePeriod();
   }
 
@@ -399,6 +575,7 @@ export class GameplayManager {
     this.currentPeriodIndex = (this.currentPeriodIndex + 1) % this.periods.length;
     soundEngine.playSchoolBell();
     this.updateHUD();
+    this.persistProgress();
     const period = this.periods[this.currentPeriodIndex];
     this.showToast(`🔔 Okul Zili Çaldı! Yeni Ders: ${period.name}`);
   }
@@ -408,56 +585,146 @@ export class GameplayManager {
     this.showToast('🔔 Okul zili manuel olarak çalındı!');
   }
 
+  /**
+   * KARNE
+   */
   openReportCard() {
     soundEngine.playInteract();
     const modal = document.getElementById('report-modal');
 
-    // Notları Tabloya Doldur
     const tbody = document.getElementById('report-grades-body');
     if (tbody) {
       tbody.innerHTML = '';
-      const subjects = [
-        { key: 'math', name: 'Matematik ve Geometri' },
-        { key: 'science', name: 'Fen Bilimleri ve Fizik' },
-        { key: 'coding', name: 'Bilişim ve Yazılım' },
-        { key: 'history', name: 'Tarih ve Edebiyat' }
-      ];
-
       let totalScore = 0;
       let gradedCount = 0;
 
-      subjects.forEach(sub => {
-        const gradeInfo = this.studentData.grades[sub.key];
+      for (const [key, lesson] of Object.entries(this.lessons)) {
+        const gradeInfo = this.studentData.grades[key];
         const tr = document.createElement('tr');
+        tr.appendChild(el('td', null, lesson.raporAdi));
+
         if (gradeInfo) {
           totalScore += gradeInfo.score;
           gradedCount++;
-          tr.innerHTML = `
-            <td>${sub.name}</td>
-            <td>%${gradeInfo.score}</td>
-            <td><span class="grade-badge grade-A">${gradeInfo.grade}</span></td>
-          `;
+          tr.appendChild(el('td', 'num', `%${gradeInfo.score}`));
+          const gradeCell = el('td');
+          const gradeClass = gradeInfo.grade.startsWith('A') ? 'grade-A' : `grade-${gradeInfo.grade}`;
+          gradeCell.appendChild(el('span', `grade-badge ${gradeClass}`, gradeInfo.grade));
+          tr.appendChild(gradeCell);
+          tr.appendChild(el('td', 'num', String(gradeInfo.ipucu ?? 0)));
         } else {
-          tr.innerHTML = `
-            <td>${sub.name}</td>
-            <td>Henüz Katılınmadı</td>
-            <td><span class="grade-badge grade-None">-</span></td>
-          `;
+          tr.appendChild(el('td', 'muted', 'Henüz katılınmadı'));
+          const gradeCell = el('td');
+          gradeCell.appendChild(el('span', 'grade-badge grade-None', '-'));
+          tr.appendChild(gradeCell);
+          tr.appendChild(el('td', 'num muted', '-'));
         }
         tbody.appendChild(tr);
-      });
+      }
 
-      const avg = gradedCount > 0 ? Math.round(totalScore / gradedCount) : 0;
-      document.getElementById('report-gpa-val').textContent = avg > 0 ? `${avg} / 100` : 'Not Bekleniyor';
+      const avg = gradedCount > 0 ? Math.round(totalScore / gradedCount) : null;
+      document.getElementById('report-gpa-val').textContent = avg !== null ? `${avg} / 100` : 'Not bekleniyor';
     }
 
     modal.classList.add('active');
   }
 
-  openLockerCustomizer() {
+  /**
+   * HAFTALIK GÖREV PANOSU
+   */
+  openTaskBoard() {
     soundEngine.playInteract();
-    const modal = document.getElementById('locker-modal');
-    modal.classList.add('active');
+    const { tasks } = this.data;
+    const list = document.getElementById('task-list');
+    list.innerHTML = '';
+    document.getElementById('task-modal-subtitle').textContent = `${tasks.etiket} · örnek görevler`;
+
+    tasks.gorevler.forEach((task, i) => {
+      const item = el('details', 'task-item');
+      if (i === 0) item.open = true;
+
+      const summary = el('summary', 'task-summary');
+      const titleWrap = el('div', 'task-title-wrap');
+      titleWrap.append(
+        el('span', 'task-title', task.baslik),
+        el('span', 'task-meta', `${task.ders} · Hafta ${task.hafta}`)
+      );
+      const chip = el('span', 'status-chip', task.durum);
+      chip.dataset.durum = task.durum;
+      summary.append(titleWrap, chip);
+      item.appendChild(summary);
+
+      const body = el('div', 'task-body');
+
+      if (task.puan !== null && task.puan !== undefined) {
+        const passed = task.kriterler.every(k => k.sonuc === 'tamam');
+        const result = el('div', `task-result ${passed ? 'ok' : 'warn'}`);
+        result.append(
+          el('strong', null, passed ? 'Kriterler karşılandı' : 'Bazı kriterler karşılanmadı'),
+          el('span', null, `Puan: %${task.puan}`)
+        );
+        body.appendChild(result);
+      }
+
+      body.appendChild(el('div', 'task-section-title', 'Kriterler'));
+      const criteria = el('ul', 'criteria');
+      task.kriterler.forEach(k => {
+        const li = el('li', `criterion ${k.sonuc || 'bekliyor'}`);
+        const icon = el('span', 'criterion-icon', k.sonuc === 'tamam' ? '✓' : k.sonuc === 'eksik' ? '✕' : '');
+        icon.setAttribute('aria-label', k.sonuc === 'tamam' ? 'Karşılandı' : k.sonuc === 'eksik' ? 'Karşılanmadı' : 'Değerlendirilmedi');
+        const text = el('div', 'criterion-text');
+        const name = el('span', 'criterion-name', k.ad);
+        if (k.zorunlu) name.appendChild(el('span', 'required-chip', 'Zorunlu'));
+        text.append(name, el('span', 'criterion-reason', k.gerekce));
+        li.append(icon, text);
+        criteria.appendChild(li);
+      });
+      body.appendChild(criteria);
+
+      if (task.ogretmenNotu) {
+        const note = el('div', 'teacher-note');
+        note.append(
+          el('strong', null, `Öğretmen Değerlendirmesi · ${task.ogretmenNotu.puan}`),
+          el('span', null, task.ogretmenNotu.metin)
+        );
+        body.appendChild(note);
+      }
+
+      const action = el('button', 'btn-ghost', 'AI-LA\'da Aç');
+      action.type = 'button';
+      action.disabled = true;
+      action.title = 'Faz 1\'de AI-LA hesabına bağlanacak';
+      body.appendChild(action);
+
+      item.appendChild(body);
+      list.appendChild(item);
+    });
+
+    document.getElementById('task-modal').classList.add('active');
+  }
+
+  /**
+   * AI-LA REHBER
+   */
+  openGuide() {
+    soundEngine.playInteract();
+    this.renderGuidePage(0);
+    document.getElementById('guide-modal').classList.add('active');
+  }
+
+  renderGuidePage(page) {
+    this.guidePage = Math.max(0, Math.min(GUIDE_PAGES.length - 1, page));
+    const { title, text } = GUIDE_PAGES[this.guidePage];
+    document.getElementById('guide-title').textContent = title;
+    document.getElementById('guide-text').textContent = text;
+    document.getElementById('guide-step').textContent = `${this.guidePage + 1} / ${GUIDE_PAGES.length}`;
+    document.getElementById('guide-prev').disabled = this.guidePage === 0;
+    document.getElementById('guide-next').textContent =
+      this.guidePage === GUIDE_PAGES.length - 1 ? 'Kampüse Dön' : 'İleri';
+
+    const dots = document.getElementById('guide-dots');
+    dots.innerHTML = '';
+    GUIDE_PAGES.forEach((_, i) => dots.appendChild(el('span', i === this.guidePage ? 'on' : '')));
   }
 
   buySnack(type = 'vending') {
@@ -474,35 +741,6 @@ export class GameplayManager {
     this.showToast('💧 Soğuk su içtin, ferahladın! Enerji +%25');
   }
 
-  shootBasketball(ballMesh, hoopPos) {
-    soundEngine.playBasketballBounce();
-    this.showToast('🏀 Şut çekildi! Harika bir üçlük!');
-    this.player.triggerCheer();
-
-    // Topun potaya kavisli uçuş animasyonu
-    const startPos = ballMesh.position.clone();
-    let progress = 0;
-
-    const animateShot = () => {
-      progress += 0.04;
-      if (progress <= 1.0) {
-        ballMesh.position.x = THREE.MathUtils.lerp(startPos.x, hoopPos.x, progress);
-        ballMesh.position.z = THREE.MathUtils.lerp(startPos.z, hoopPos.z, progress);
-        // Parabolik atış yüksekliği
-        ballMesh.position.y = startPos.y + Math.sin(progress * Math.PI) * 4.2;
-        requestAnimationFrame(animateShot);
-      } else {
-        // Çemberden geçip yere sekme
-        soundEngine.playBasketballBounce();
-        ballMesh.position.set(hoopPos.x, 0.24, hoopPos.z);
-        setTimeout(() => {
-          ballMesh.position.copy(startPos);
-        }, 2000);
-      }
-    };
-    animateShot();
-  }
-
   showNPCDialog(name, speech) {
     soundEngine.playInteract();
     const modal = document.getElementById('npc-modal');
@@ -516,13 +754,12 @@ export class GameplayManager {
     if (this.schoolPeriodEl) this.schoolPeriodEl.textContent = `${period.time} - ${period.name}`;
     if (this.questTextEl) this.questTextEl.textContent = period.quest;
 
-    // Karne GPA Özeti
+    // Karne Ortalaması (henüz not yoksa tire)
     const grades = Object.values(this.studentData.grades).filter(g => g !== null);
-    if (grades.length > 0) {
-      const avg = Math.round(grades.reduce((a, b) => a + b.score, 0) / grades.length);
-      if (this.statGradeEl) this.statGradeEl.textContent = `${avg}`;
-    } else {
-      if (this.statGradeEl) this.statGradeEl.textContent = '100';
+    if (this.statGradeEl) {
+      this.statGradeEl.textContent = grades.length > 0
+        ? `${Math.round(grades.reduce((a, b) => a + b.score, 0) / grades.length)}`
+        : '—';
     }
   }
 
@@ -560,7 +797,7 @@ export class GameplayManager {
     ctx.clearRect(0, 0, w, h);
 
     // Harita Arka Planı
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = '#0c1131';
     ctx.fillRect(0, 0, w, h);
 
     // Koordinat Dönüşümü: Dünya (X: -30..30, Z: -50..40) -> 2D Canvas
@@ -571,31 +808,50 @@ export class GameplayManager {
 
     // 1. Okul Binası ve Odaları
     // Koridor
-    ctx.fillStyle = 'rgba(79, 70, 229, 0.25)';
+    ctx.fillStyle = 'rgba(69, 80, 220, 0.3)';
     ctx.fillRect(toMapX(-4), toMapY(-36), 8 * scaleX, 40 * scaleZ);
 
     // Sınıflar
     const rooms = [
-      { name: '101', x: -19, z: -14, w: 14, l: 12, col: 'rgba(59, 130, 246, 0.4)' },
-      { name: '102', x: 5, z: -14, w: 14, l: 12, col: 'rgba(16, 185, 129, 0.4)' },
-      { name: '103', x: -19, z: -30, w: 14, l: 12, col: 'rgba(6, 182, 212, 0.4)' },
-      { name: '104', x: 5, z: -30, w: 14, l: 12, col: 'rgba(245, 158, 11, 0.4)' },
-      { name: 'Kantin', x: -10, z: -50, w: 20, l: 14, col: 'rgba(239, 68, 68, 0.4)' },
-      { name: 'Bahçe', x: -25, z: 5, w: 50, l: 35, col: 'rgba(34, 197, 94, 0.2)' }
+      { name: '101', x: -19, z: -14, w: 14, l: 12, col: 'rgba(95, 105, 176, 0.5)' },
+      { name: '102', x: 5, z: -14, w: 14, l: 12, col: 'rgba(66, 131, 195, 0.5)' },
+      { name: '103', x: -19, z: -30, w: 14, l: 12, col: 'rgba(66, 131, 195, 0.5)' },
+      { name: '104', x: 5, z: -30, w: 14, l: 12, col: 'rgba(95, 105, 176, 0.5)' },
+      { name: 'Kantin', x: -10, z: -50, w: 20, l: 14, col: 'rgba(240, 179, 90, 0.35)' },
+      { name: 'Bahçe', x: -25, z: 5, w: 50, l: 35, col: 'rgba(76, 201, 154, 0.18)' }
     ];
 
     rooms.forEach(r => {
       ctx.fillStyle = r.col;
       ctx.fillRect(toMapX(r.x), toMapY(r.z), r.w * scaleX, r.l * scaleZ);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.strokeStyle = 'rgba(156, 211, 242, 0.25)';
       ctx.strokeRect(toMapX(r.x), toMapY(r.z), r.w * scaleX, r.l * scaleZ);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 9px sans-serif';
+      ctx.fillStyle = '#f1f4fd';
+      ctx.font = '600 9px Inter, sans-serif';
       ctx.fillText(r.name, toMapX(r.x + 1), toMapY(r.z + 4));
     });
 
-    // 2. Oyuncu Pozisyonu ve Yön Oku
+    // 2. Görev panosu ve rehber işaretleri
+    const markers = [
+      { x: 4.8, z: -27.3, col: '#f0b35a' },
+      { x: this.school.mascotPosition?.x ?? -3, z: this.school.mascotPosition?.z ?? 6.6, col: '#9cd3f2' }
+    ];
+    markers.forEach(m => {
+      ctx.fillStyle = m.col;
+      ctx.beginPath();
+      ctx.arc(toMapX(m.x), toMapY(m.z), 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    // 3. Basketbol topu
+    const ballPos = this.basketball.ball.position;
+    ctx.fillStyle = '#e46a1c';
+    ctx.beginPath();
+    ctx.arc(toMapX(ballPos.x), toMapY(ballPos.z), 2.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4. Oyuncu Pozisyonu ve Yön Oku
     const pX = toMapX(this.player.position.x);
     const pY = toMapY(this.player.position.z);
 
@@ -604,7 +860,7 @@ export class GameplayManager {
     ctx.rotate(-this.player.rotation);
 
     // Görüş üçgeni / yön oku
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = '#9cd3f2';
     ctx.beginPath();
     ctx.moveTo(0, 7);
     ctx.lineTo(-4, -5);

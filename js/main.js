@@ -4,13 +4,15 @@ import { ThirdPersonPlayer } from './player.js';
 import { ControlsManager } from './controls.js';
 import { GameplayManager } from './gameplay.js';
 import { soundEngine } from './audio.js';
+import { loadCampusData } from './data.js';
 
 /**
- * 3D Okul Simülasyonu - Ana Giriş Noktası
+ * AI-LA Kampüs - Ana Giriş Noktası
  */
 
 class SchoolApp {
-  constructor() {
+  constructor(data) {
+    this.data = data;
     this.container = document.getElementById('canvas-container');
     this.clock = new THREE.Clock();
 
@@ -19,20 +21,15 @@ class SchoolApp {
     this.initObjects();
     this.setupEventListeners();
 
-    // Başlangıç karşılama bildirimi
-    setTimeout(() => {
-      window.gameplayManager?.showToast('🏫 Atatürk Anadolu Lisesi Simülasyonuna Hoş Geldin!');
-    }, 800);
-
     this.animate = this.animate.bind(this);
     requestAnimationFrame(this.animate);
   }
 
   initScene() {
-    // 1. Sahne ve Sis
+    // 1. Sahne ve Sis (AI-LA derin indigo)
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0b1120);
-    this.scene.fog = new THREE.FogExp2(0x0b1120, 0.012);
+    this.scene.background = new THREE.Color(0x0c1131);
+    this.scene.fog = new THREE.FogExp2(0x0c1131, 0.012);
 
     // 2. Kamera (Third-Person için 60 derece FOV)
     this.camera = new THREE.PerspectiveCamera(
@@ -84,7 +81,7 @@ class SchoolApp {
 
   initObjects() {
     // 1. Okul Kampüsü ve Sınıflar
-    this.school = new SchoolCampus(this.scene);
+    this.school = new SchoolCampus(this.scene, this.data);
 
     // 2. 3. Şahıs Karakter
     this.player = new ThirdPersonPlayer(this.scene, this.camera);
@@ -95,7 +92,7 @@ class SchoolApp {
     window.controlsManager = this.controls;
 
     // 4. Oyun Mekaniği ve Dersler
-    this.gameplay = new GameplayManager(this.school, this.player);
+    this.gameplay = new GameplayManager(this.school, this.player, this.data);
     window.gameplayManager = this.gameplay;
   }
 
@@ -138,7 +135,45 @@ class SchoolApp {
   }
 }
 
-// Uygulamayı Başlat
-window.addEventListener('DOMContentLoaded', () => {
-  new SchoolApp();
-});
+/**
+ * Giriş ekranı: veriler yüklenir, kampüs arkada kurulur, öğrenci "Kampüse Gir" der
+ */
+async function boot() {
+  const splash = document.getElementById('splash');
+  const enterBtn = document.getElementById('btn-enter');
+  const errorEl = document.getElementById('splash-error');
+
+  let data;
+  try {
+    data = await loadCampusData();
+  } catch (err) {
+    console.error('[AI-LA Kampüs] Veri yüklenemedi:', err);
+    enterBtn.hidden = true;
+    errorEl.textContent = `Kampüs verileri yüklenemedi: ${err.message}. `
+      + 'Oyunu dosyaya çift tıklayarak değil, bir web sunucusu üzerinden açın '
+      + '(ör. game klasöründe "python -m http.server" ve ardından http://localhost:8000).';
+    errorEl.hidden = false;
+    return;
+  }
+
+  const { kurum } = data;
+  document.getElementById('splash-school').textContent = kurum.okul.ad;
+  document.getElementById('splash-student').textContent =
+    `${kurum.ogrenci.ad} · ${kurum.ogrenci.sinif} · Öğrenci No ${kurum.ogrenci.no}`;
+
+  new SchoolApp(data);
+
+  enterBtn.disabled = false;
+  enterBtn.textContent = 'Kampüse Gir';
+  enterBtn.focus({ preventScroll: true });
+  enterBtn.addEventListener('click', () => {
+    soundEngine.resume();
+    splash.classList.remove('active');
+    window.gameplayManager?.showToast(`${kurum.okul.ad} kampüsüne hoş geldin!`);
+    setTimeout(() => {
+      window.gameplayManager?.showToast('İpucu: Girişteki AI-LA Rehber\'e yaklaş ve [E]\'ye bas.');
+    }, 1400);
+  }, { once: true });
+}
+
+window.addEventListener('DOMContentLoaded', boot);
