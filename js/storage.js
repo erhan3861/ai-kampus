@@ -8,7 +8,9 @@ const VERSION = 1;
 
 export class ProgressStore {
   constructor(studentNo) {
-    this.key = `aila-kampus:ilerleme:${studentNo}`;
+    // AI verisiyle açılan oyunlarda karne konuya özel (data.js __OYUN_ETIKET koyar)
+    const etiket = window.__OYUN_ETIKET ? `:${window.__OYUN_ETIKET}` : '';
+    this.key = `aila-kampus:ilerleme:${studentNo}${etiket}`;
   }
 
   load() {
