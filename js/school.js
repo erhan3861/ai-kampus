@@ -774,7 +774,7 @@ export class SchoolCampus {
     const roomWidth = 14;
     const roomLength = 12;
 
-    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, this.roomTitle('math', 'MATEMATİK SINIFI (101)'), true);
+    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, 'MATEMATİK SINIFI (101)', true);
 
     // Büyük Yeşil Matematik Tahtası (bugünün dersi ve aktif soru burada görünür)
     this.createLessonBoard('math', {
@@ -805,7 +805,7 @@ export class SchoolCampus {
     const roomWidth = 14;
     const roomLength = 12;
 
-    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, this.roomTitle('science', 'FEN & FİZİK LABI (102)'), false);
+    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, 'FEN & FİZİK LABI (102)', false);
 
     // Periyodik Tablo Posteri
     const poster = new THREE.Mesh(
@@ -840,7 +840,7 @@ export class SchoolCampus {
     const roomWidth = 14;
     const roomLength = 12;
 
-    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, this.roomTitle('coding', 'BİLİŞİM LABI (103)'), true);
+    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, 'BİLİŞİM LABI (103)', true);
 
     // Sunucu Kabini (Köşede Parıldayan LED'ler)
     this.createServerRack(originX - 5.5, originZ - 4.5);
@@ -871,7 +871,7 @@ export class SchoolCampus {
     const roomWidth = 14;
     const roomLength = 12;
 
-    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, this.roomTitle('history', 'TARİH & EDEBİYAT (104)'), false);
+    this.createRoomEnclosure(originX, originZ, roomWidth, roomLength, 'TARİH & EDEBİYAT (104)', false);
 
     // Büyük Dünya Haritası
     const map = new THREE.Mesh(
@@ -976,14 +976,6 @@ export class SchoolCampus {
   /**
    * ODA DUVARLARI VE KAPISI
    */
-  // Kapı tabelası ders verisinden gelir (AI başka konu verince tabela da değişir);
-  // veri yoksa koddaki varsayılan başlık kalır.
-  roomTitle(key, fallback) {
-    const L = this.data.lessons?.[key];
-    if (!window.OYUN_VERISI || !L) return fallback;
-    return `${L.ad.toLocaleUpperCase('tr-TR')} (${L.oda})`;
-  }
-
   createRoomEnclosure(x, z, width, length, title, isLeft) {
     // Sınıf Zemin
     const floor = new THREE.Mesh(
@@ -1095,11 +1087,11 @@ export class SchoolCampus {
     this.addCollider(x - 0.9, x + 0.9, z - 0.5, z + 1.1);
 
     if (isInteractive) {
-      // Etiketler ders verisinden: AI başka konu verdiğinde masa yazısı da değişir
-      const lesson = this.data.lessons?.[subjectType];
-      const info = lesson
-        ? { title: `${lesson.ad} Dersi`, desc: 'Derse Katılmak & Soru Çözmek için [E]' }
-        : { title: 'Ders Sırası', desc: 'Derse Katıl [E]' };
+      const subjectTitles = {
+        math: { title: 'Matematik Dersi (Sıra 1)', desc: 'Derse Katılmak & Soru Çözmek için [E]' },
+        history: { title: 'Tarih & Edebiyat Dersi', desc: 'Tarih Sınavına Başla [E]' }
+      };
+      const info = subjectTitles[subjectType] || { title: 'Ders Sırası', desc: 'Derse Katıl [E]' };
 
       this.registerInteractiveZone(
         `desk_${subjectType}`,
@@ -1162,8 +1154,8 @@ export class SchoolCampus {
         'science_lab',
         new THREE.Vector3(x, 0, z + 1.2),
         1.8,
-        `${this.data.lessons?.science?.ad || 'Fen'} · Deney Masası`,
-        'Derse Katıl [E]',
+        'Fen & Kimya Deney Masası',
+        'Kimya Deneyi Yap & Derse Katıl [E]',
         () => {
           window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 1.2), Math.PI); // Tahtaya (-Z) dönük
           window.gameplayManager?.startLesson('science');
@@ -1219,8 +1211,8 @@ export class SchoolCampus {
         'coding_lab',
         new THREE.Vector3(x, 0, z + 0.75),
         1.8,
-        `${this.data.lessons?.coding?.ad || 'Bilişim'} · Çalışma İstasyonu`,
-        'Derse Katıl [E]',
+        'Yazılım & Kodlama İstasyonu',
+        'Kodlama Egzersizine Başla [E]',
         () => {
           window.player?.sitDown(new THREE.Vector3(x, 0.45, z + 0.75), Math.PI); // Tahtaya (-Z) dönük
           window.gameplayManager?.startLesson('coding');
@@ -1256,13 +1248,10 @@ export class SchoolCampus {
    */
   createNPCs() {
     // Matematik Öğretmeni (Sınıf 101'de Kürsü Yanında)
-    const L = this.data.lessons || {};
-    const d1 = L.math?.ad || 'Matematik';
-    const d2 = L.science?.ad || 'Fen Bilimleri';
-    this.createNPC(-12, 1.0, -11, 0x1e3a8a, `Ahmet Hoca (${d1})`, `Hoş geldin! Sıraya oturup "${d1}" dersine başlayabilirsin.`);
+    this.createNPC(-12, 1.0, -11, 0x1e3a8a, 'Ahmet Hoca (Matematik)', 'Hoş geldin! Sıraya oturup matematik dersine başlayabilirsin.');
 
     // Fen Öğretmeni (Sınıf 102'de)
-    this.createNPC(12, 1.0, -11, 0x059669, `Selin Hoca (${d2})`, `Masaya geç, "${d2}" dersinin sorularını birlikte çözelim!`);
+    this.createNPC(12, 1.0, -11, 0x059669, 'Selin Hoca (Fen Bilimleri)', 'Deney masasına geç ve kimyasal bileşimleri keşfet!');
 
     // Koridorda Konuşan Öğrenci Arkadaş
     this.createNPC(2.0, 1.0, -20, 0xd97706, 'Can (Sınıf Arkadaşın)', 'Zil çalmak üzere! Not ortalamanı yüksek tutmayı unutma.');

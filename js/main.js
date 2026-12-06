@@ -158,11 +158,6 @@ async function boot() {
 
   const { kurum } = data;
   document.getElementById('splash-school').textContent = kurum.okul.ad;
-  // AI verisiyle açıldıysa günün konusu girişte görünsün
-  if (window.OYUN_VERISI?.baslik) {
-    document.querySelector('.splash-eyebrow').textContent = `Bugünün konusu: ${window.OYUN_VERISI.baslik}`;
-    document.querySelector('.demo-note').textContent = 'Sorular öğretmeninin AI-LA ile hazırladığı içerikten geliyor.';
-  }
   document.getElementById('splash-student').textContent =
     `${kurum.ogrenci.ad} · ${kurum.ogrenci.sinif} · Öğrenci No ${kurum.ogrenci.no}`;
 
